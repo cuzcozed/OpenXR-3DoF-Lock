@@ -10,38 +10,62 @@ if (NOT WIN32)
 endif()
 
 # ---------------------------------------------------------------------------
-# Download OpenXR headers directly (no git clone, no FetchContent tricks)
+# Download the OpenXR headers directly.
+#
+# The generated OpenXR-SDK repo has the same include/openxr layout as
+# OpenXR-SDK-Source, and its headers are what the official SDK ships.
+#
+# We only need:
+#   openxr.h                      - core API
+#   openxr_platform_defines.h     - included by openxr.h
+#   openxr_loader_negotiation.h   - API layer negotiation
 # ---------------------------------------------------------------------------
-set(OPENXR_VERSION "release-1.1.38")
-set(OPENXR_ZIP     "${CMAKE_BINARY_DIR}/openxr-sdk.zip")
-set(OPENXR_EXTRACT "${CMAKE_BINARY_DIR}/openxr-sdk")
-set(OPENXR_INCLUDE_DIR
-    "${OPENXR_EXTRACT}/OpenXR-SDK-Source-${OPENXR_VERSION}/include")
+set(OPENXR_TAG "release-1.1.38")
+set(OPENXR_INCLUDE_DIR "${CMAKE_BINARY_DIR}/openxr-include")
+set(OPENXR_HEADER_DIR  "${OPENXR_INCLUDE_DIR}/openxr")
+file(MAKE_DIRECTORY "${OPENXR_HEADER_DIR}")
 
-if (NOT EXISTS "${OPENXR_INCLUDE_DIR}/openxr/openxr.h")
-    message(STATUS "Downloading OpenXR headers (${OPENXR_VERSION})...")
-    file(DOWNLOAD
-        "https://github.com/KhronosGroup/OpenXR-SDK-Source/archive/refs/tags/${OPENXR_VERSION}.zip"
-        "${OPENXR_ZIP}"
-        SHOW_PROGRESS
-        STATUS DOWNLOAD_STATUS
-        TLS_VERIFY ON
-    )
-    list(GET DOWNLOAD_STATUS 0 STATUS_CODE)
-    list(GET DOWNLOAD_STATUS 1 STATUS_MSG)
-    if (NOT STATUS_CODE EQUAL 0)
-        message(FATAL_ERROR "Failed to download OpenXR headers: ${STATUS_MSG}")
+function(download_openxr_header FILENAME)
+    set(DEST "${OPENXR_HEADER_DIR}/${FILENAME}")
+    if (EXISTS "${DEST}")
+        return()
     endif()
-    file(ARCHIVE_EXTRACT INPUT "${OPENXR_ZIP}" DESTINATION "${OPENXR_EXTRACT}")
-endif()
 
-if (NOT EXISTS "${OPENXR_INCLUDE_DIR}/openxr/openxr.h")
-    message(FATAL_ERROR "OpenXR headers not found at ${OPENXR_INCLUDE_DIR}")
-endif()
+    set(URL "https://raw.githubusercontent.com/KhronosGroup/OpenXR-SDK/${OPENXR_TAG}/include/openxr/${FILENAME}")
+    message(STATUS "Downloading OpenXR header: ${FILENAME}")
+    file(DOWNLOAD "${URL}" "${DEST}" STATUS status TLS_VERIFY ON)
 
-# Sanity: also verify the loader negotiation header we need for the layer
-if (NOT EXISTS "${OPENXR_INCLUDE_DIR}/openxr/openxr_loader_negotiation.h")
-    message(FATAL_ERROR "openxr_loader_negotiation.h not found in ${OPENXR_INCLUDE_DIR}")
+    list(GET status 0 code)
+    list(GET status 1 msg)
+    if (NOT code EQUAL 0)
+        message(FATAL_ERROR "Failed to download ${FILENAME}: ${msg}")
+    endif()
+
+    if (NOT EXISTS "${DEST}")
+        message(FATAL_ERROR "Download reported success but file is missing: ${DEST}")
+    endif()
+
+    file(SIZE "${DEST}" size)
+    if (size LESS 500)
+        message(FATAL_ERROR
+            "Downloaded ${FILENAME} is suspiciously small (${size} bytes). "
+            "URL may be wrong: ${URL}")
+    endif()
+endfunction()
+
+download_openxr_header("openxr.h")
+download_openxr_header("openxr_platform_defines.h")
+download_openxr_header("openxr_loader_negotiation.h")
+
+# Sanity checks
+if (NOT EXISTS "${OPENXR_HEADER_DIR}/openxr.h")
+    message(FATAL_ERROR "openxr.h not found in ${OPENXR_HEADER_DIR}")
+endif()
+if (NOT EXISTS "${OPENXR_HEADER_DIR}/openxr_platform_defines.h")
+    message(FATAL_ERROR "openxr_platform_defines.h not found in ${OPENXR_HEADER_DIR}")
+endif()
+if (NOT EXISTS "${OPENXR_HEADER_DIR}/openxr_loader_negotiation.h")
+    message(FATAL_ERROR "openxr_loader_negotiation.h not found in ${OPENXR_HEADER_DIR}")
 endif()
 
 message(STATUS "Using OpenXR headers from: ${OPENXR_INCLUDE_DIR}")
@@ -64,9 +88,6 @@ add_executable(panel WIN32 src/panel.cpp)
 target_include_directories(panel PRIVATE src)
 target_link_libraries(panel PRIVATE user32 gdi32)
 
-# ---------------------------------------------------------------------------
-# Static CRT so the DLL/EXE are standalone redistributables
-# ---------------------------------------------------------------------------
 if (MSVC)
     set_property(TARGET xr_layer PROPERTY
         MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -76,7 +97,6 @@ if (MSVC)
     target_compile_options(panel    PRIVATE /W4 /permissive-)
 endif()
 
-# Copy manifest next to the DLL
 configure_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
     ${CMAKE_CURRENT_BINARY_DIR}/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
