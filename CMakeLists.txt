@@ -107,8 +107,12 @@ if (MSVC)
     target_compile_options(panel    PRIVATE /W4 /permissive-)
 endif()
 
-configure_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
-    ${CMAKE_CURRENT_BINARY_DIR}/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
-    COPYONLY
+# Place the manifest next to the DLL in the config-specific output directory
+# (build/Release, build/Debug, ...) so apps that use a relative library_path
+# find the DLL regardless of which config was built.
+add_custom_command(TARGET xr_layer POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${CMAKE_CURRENT_SOURCE_DIR}/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
+        $<TARGET_FILE_DIR:xr_layer>/XR_APILAYER_NOVENDOR_3DOF_LOCK.json
+    COMMENT "Copying layer manifest next to DLL"
 )
