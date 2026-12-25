@@ -176,10 +176,10 @@ static XrResult XRAPI_CALL Hook_xrGetInstanceProcAddr(
 }
 
 static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
-    const XrInstanceCreateInfo* info, const XrApiLayerNextInfo* nextInfo, XrInstance* instance) {
-    if (!nextInfo || !nextInfo->nextCreateApiLayerInstance) return XR_ERROR_INITIALIZATION_FAILED;
-    g_nextGetInstanceProcAddr = nextInfo->nextGetInstanceProcAddr;
-    const XrResult r = nextInfo->nextCreateApiLayerInstance(info, nextInfo, instance);
+    const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layerInfo, XrInstance* instance) {
+    if (!layerInfo || !layerInfo->nextInfo.nextCreateApiLayerInstance) return XR_ERROR_INITIALIZATION_FAILED;
+    g_nextGetInstanceProcAddr = layerInfo->nextInfo.nextGetInstanceProcAddr;
+    const XrResult r = layerInfo->nextInfo.nextCreateApiLayerInstance(info, layerInfo, instance);
     if (XR_FAILED(r)) return r;
     auto grab = [&](const char* n, auto& out) {
         PFN_xrVoidFunction p = nullptr;
