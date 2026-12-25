@@ -32,24 +32,34 @@ function(download_openxr_header FILENAME)
     endif()
 
     set(URL "https://raw.githubusercontent.com/KhronosGroup/OpenXR-SDK/${OPENXR_TAG}/include/openxr/${FILENAME}")
-    message(STATUS "Downloading OpenXR header: ${FILENAME}")
-    file(DOWNLOAD "${URL}" "${DEST}" STATUS status TLS_VERIFY ON)
+    set(MAX_ATTEMPTS 3)
+    set(DOWNLOADED FALSE)
 
-    list(GET status 0 code)
-    list(GET status 1 msg)
-    if (NOT code EQUAL 0)
-        message(FATAL_ERROR "Failed to download ${FILENAME}: ${msg}")
-    endif()
+    foreach(attempt RANGE 1 ${MAX_ATTEMPTS})
+        message(STATUS "Downloading OpenXR header: ${FILENAME} (attempt ${attempt}/${MAX_ATTEMPTS})")
+        file(DOWNLOAD "${URL}" "${DEST}" STATUS status TLS_VERIFY ON)
+        list(GET status 0 code)
+        list(GET status 1 msg)
 
-    if (NOT EXISTS "${DEST}")
-        message(FATAL_ERROR "Download reported success but file is missing: ${DEST}")
-    endif()
+        if (code EQUAL 0 AND EXISTS "${DEST}")
+            file(SIZE "${DEST}" size)
+            if (size GREATER 500)
+                set(DOWNLOADED TRUE)
+                break()
+            endif()
+        endif()
 
-    file(SIZE "${DEST}" size)
-    if (size LESS 500)
+        message(WARNING "Download attempt ${attempt} failed: ${msg}")
+        if (attempt LESS MAX_ATTEMPTS)
+            message(STATUS "Retrying in 2 seconds...")
+            execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 2)
+        endif()
+    endforeach()
+
+    if (NOT DOWNLOADED)
         message(FATAL_ERROR
-            "Downloaded ${FILENAME} is suspiciously small (${size} bytes). "
-            "URL may be wrong: ${URL}")
+            "Failed to download ${FILENAME} after ${MAX_ATTEMPTS} attempts. "
+            "Check network connectivity or retry the workflow.")
     endif()
 endfunction()
 
