@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 setlocal EnableDelayedExpansion
 
 :: =========================================================================
@@ -66,7 +66,7 @@ echo Note: this layer is unsigned. Disable it (uninstall.bat) before
 echo launching anti-cheat-protected games.
 echo.
 
-start "" "%DST%\panel.exe"
+explorer.exe "%DST%\panel.exe"
 exit /b 0
 
 :err

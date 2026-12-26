@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.20)
 project(OpenXR3DoFLock LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -96,7 +96,8 @@ target_compile_definitions(xr_layer PRIVATE XR_NO_PROTOTYPES _CRT_SECURE_NO_WARN
 # ---------------------------------------------------------------------------
 add_executable(panel WIN32 src/panel.cpp)
 target_include_directories(panel PRIVATE src)
-target_link_libraries(panel PRIVATE user32 gdi32)
+target_link_libraries(xr_layer PRIVATE Advapi32)
+target_link_libraries(panel PRIVATE user32 gdi32 Advapi32)
 
 if (MSVC)
     set_property(TARGET xr_layer PROPERTY

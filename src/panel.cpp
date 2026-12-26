@@ -1,4 +1,4 @@
-#include <windows.h>
+﻿#include <windows.h>
 #include "shared.h"
 
 static ControlBlock* g_cb          = nullptr;
@@ -45,8 +45,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int nShow) {
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr,
-        PAGE_READWRITE, 0, sizeof(ControlBlock), kSharedMemName);
+    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, GetSharedMemSecurityAttributes(), PAGE_READWRITE, 0, sizeof(ControlBlock), kSharedMemName);
     if (!h) { MessageBoxW(nullptr, L"Could not open shared memory.",
         L"OpenXR 3DoF Lock", MB_ICONERROR); return 1; }
     g_cb = static_cast<ControlBlock*>(

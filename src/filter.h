@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <openxr/openxr.h>
 #include <mutex>
 #include <unordered_map>
@@ -30,8 +30,7 @@ public:
 private:
     static ControlBlock* openControlBlock() {
         HANDLE h = CreateFileMappingW(
-            INVALID_HANDLE_VALUE, nullptr,
-            PAGE_READWRITE, 0, sizeof(ControlBlock), kSharedMemName);
+            INVALID_HANDLE_VALUE, GetSharedMemSecurityAttributes(), PAGE_READWRITE, 0, sizeof(ControlBlock), kSharedMemName);
         if (!h) return nullptr;
         auto* block = static_cast<ControlBlock*>(
             MapViewOfFile(h, FILE_MAP_READ | FILE_MAP_WRITE,
