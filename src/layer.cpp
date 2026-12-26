@@ -1,11 +1,41 @@
 #include <openxr/openxr.h>
 #include <openxr/openxr_loader_negotiation.h>
+
+#include <cstdio>
+#include <cstdarg>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <windows.h>
+
 #include "filter.h"
 
+// ---------------------------------------------------------------------------
+// Logging
+// ---------------------------------------------------------------------------
+static void logMsg(const char* fmt, ...) {
+    FILE* f = nullptr;
+    if (fopen_s(&f, "C:\\Users\\Public\\OpenXR3DoFLock.log", "a") == 0 && f) {
+        va_list args;
+        va_start(args, fmt);
+        vfprintf(f, fmt, args);
+        va_end(args);
+        fprintf(f, "\n");
+        fclose(f);
+    }
+}
+
+BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        logMsg("[DLL] Process attached (PID %lu)", GetCurrentProcessId());
+    }
+    return TRUE;
+}
+
+// ---------------------------------------------------------------------------
+// Globals
+// ---------------------------------------------------------------------------
 static PoseLock g_lock;
 
 static PFN_xrGetInstanceProcAddr      g_nextGetInstanceProcAddr     = nullptr;
@@ -52,6 +82,9 @@ static XrVector3f projectionMid(const XrCompositionLayerProjectionView* views, u
     return mid;
 }
 
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
 static XrResult XRAPI_CALL Hook_xrCreateReferenceSpace(
     XrSession session, const XrReferenceSpaceCreateInfo* createInfo, XrSpace* space) {
     XrResult r = g_nextCreateReferenceSpace(session, createInfo, space);
@@ -65,8 +98,11 @@ static XrResult XRAPI_CALL Hook_xrCreateReferenceSpace(
 }
 
 static XrResult XRAPI_CALL Hook_xrDestroySpace(XrSpace space) {
-    { std::lock_guard<std::mutex> lock(g_spaceMutex);
-      g_spaceRefType.erase(space); g_viewSpaces.erase(space); }
+    {
+        std::lock_guard<std::mutex> lock(g_spaceMutex);
+        g_spaceRefType.erase(space);
+        g_viewSpaces.erase(space);
+    }
     return g_nextDestroySpace(space);
 }
 
@@ -74,6 +110,7 @@ static XrResult XRAPI_CALL Hook_xrLocateViews(
     XrSession session, const XrViewLocateInfo* viewLocateInfo,
     XrViewState* viewState, uint32_t viewCapacityInput,
     uint32_t* viewCountOutput, XrView* views) {
+    logMsg("[LocateViews] called");
     XrResult r = g_nextLocateViews(session, viewLocateInfo, viewState,
         viewCapacityInput, viewCountOutput, views);
     if (XR_FAILED(r) || !viewLocateInfo || !viewCountOutput || !views || *viewCountOutput == 0)
@@ -118,6 +155,9 @@ static XrResult XRAPI_CALL Hook_xrLocateSpaces(
 }
 
 static XrResult XRAPI_CALL Hook_xrEndFrame(XrSession session, const XrFrameEndInfo* frameEndInfo) {
+    static bool loggedEndFrame = false;
+    if (!loggedEndFrame) { loggedEndFrame = true; logMsg("[EndFrame] called"); }
+
     if (!frameEndInfo || !frameEndInfo->layers || frameEndInfo->layerCount == 0)
         return g_nextEndFrame(session, frameEndInfo);
     if (frameEndInfo->layerCount > kMaxShadowLayers)
@@ -161,15 +201,18 @@ static XrResult XRAPI_CALL Hook_xrEndFrame(XrSession session, const XrFrameEndIn
 
 static XrResult XRAPI_CALL Hook_xrGetInstanceProcAddr(
     XrInstance instance, const char* name, PFN_xrVoidFunction* function) {
-    if (!g_nextGetInstanceProcAddr) return XR_ERROR_HANDLE_INVALID;
+    if (!g_nextGetInstanceProcAddr) {
+        logMsg("[GetInstanceProcAddr] ERROR: g_nextGetInstanceProcAddr is null for %s", name ? name : "(null)");
+        return XR_ERROR_HANDLE_INVALID;
+    }
     XrResult r = g_nextGetInstanceProcAddr(instance, name, function);
     if (XR_FAILED(r) || !function) return r;
 
     if      (std::strcmp(name, "xrCreateReferenceSpace") == 0) *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrCreateReferenceSpace);
     else if (std::strcmp(name, "xrDestroySpace")         == 0) *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrDestroySpace);
-    else if (std::strcmp(name, "xrLocateViews")          == 0) *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrLocateViews);
+    else if (std::strcmp(name, "xrLocateViews")          == 0) { *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrLocateViews); logMsg("[GetInstanceProcAddr] Hooked xrLocateViews"); }
     else if (std::strcmp(name, "xrLocateSpace")          == 0) *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrLocateSpace);
-    else if (std::strcmp(name, "xrEndFrame")             == 0) *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrEndFrame);
+    else if (std::strcmp(name, "xrEndFrame")             == 0) { *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrEndFrame); logMsg("[GetInstanceProcAddr] Hooked xrEndFrame"); }
     else if (std::strcmp(name, "xrLocateSpaces")         == 0 && g_nextLocateSpaces)
         *function = reinterpret_cast<PFN_xrVoidFunction>(Hook_xrLocateSpaces);
     return r;
@@ -179,12 +222,17 @@ static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
     const XrInstanceCreateInfo* info,
     const XrApiLayerCreateInfo* layerInfo,
     XrInstance* instance) {
-    if (!layerInfo || !layerInfo->nextInfo)
+    logMsg("[CreateApiLayerInstance] called");
+    if (!layerInfo || !layerInfo->nextInfo) {
+        logMsg("[CreateApiLayerInstance] ERROR: layerInfo or nextInfo is null");
         return XR_ERROR_INITIALIZATION_FAILED;
+    }
 
     g_nextGetInstanceProcAddr = layerInfo->nextInfo->nextGetInstanceProcAddr;
-    if (!g_nextGetInstanceProcAddr)
+    if (!g_nextGetInstanceProcAddr) {
+        logMsg("[CreateApiLayerInstance] ERROR: nextGetInstanceProcAddr is null");
         return XR_ERROR_INITIALIZATION_FAILED;
+    }
 
     XrResult r;
     if (layerInfo->nextInfo->nextCreateApiLayerInstance != nullptr) {
@@ -197,14 +245,17 @@ static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
         r = g_nextGetInstanceProcAddr(
                 XR_NULL_HANDLE, "xrCreateInstance",
                 reinterpret_cast<PFN_xrVoidFunction*>(&nextCreateInstance));
-        if (XR_FAILED(r) || !nextCreateInstance)
+        if (XR_FAILED(r) || !nextCreateInstance) {
+            logMsg("[CreateApiLayerInstance] ERROR: fallback xrCreateInstance failed");
             return XR_ERROR_INITIALIZATION_FAILED;
-
+        }
         r = nextCreateInstance(info, instance);
     }
 
-    if (XR_FAILED(r))
+    if (XR_FAILED(r)) {
+        logMsg("[CreateApiLayerInstance] ERROR: next layer returned %d", (int)r);
         return r;
+    }
 
     auto grab = [&](const char* n, auto& out) {
         PFN_xrVoidFunction p = nullptr;
@@ -217,20 +268,35 @@ static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
     grab("xrLocateSpace",          g_nextLocateSpace);
     grab("xrEndFrame",             g_nextEndFrame);
     grab("xrLocateSpaces",         g_nextLocateSpaces);
+
+    logMsg("[CreateApiLayerInstance] success, locateViews=%p endFrame=%p",
+           (void*)g_nextLocateViews, (void*)g_nextEndFrame);
     return r;
 }
 
+// ---------------------------------------------------------------------------
+// Negotiation
+// ---------------------------------------------------------------------------
 extern "C" __declspec(dllexport) XrResult XRAPI_CALL
 xrNegotiateLoaderApiLayerInterface(
     const XrNegotiateLoaderInfo* loaderInfo, const char*,
     XrNegotiateApiLayerRequest* layerRequest) {
+    logMsg("[Negotiate] called: loaderIF=%u..%u",
+           loaderInfo ? loaderInfo->minInterfaceVersion : 0,
+           loaderInfo ? loaderInfo->maxInterfaceVersion : 0);
+
     if (!loaderInfo || !layerRequest) return XR_ERROR_INITIALIZATION_FAILED;
     if (loaderInfo->minInterfaceVersion > XR_CURRENT_LOADER_API_LAYER_VERSION ||
-        loaderInfo->maxInterfaceVersion < XR_CURRENT_LOADER_API_LAYER_VERSION)
+        loaderInfo->maxInterfaceVersion < XR_CURRENT_LOADER_API_LAYER_VERSION) {
+        logMsg("[Negotiate] ERROR: interface version mismatch");
         return XR_ERROR_INITIALIZATION_FAILED;
+    }
+
     layerRequest->layerInterfaceVersion  = XR_CURRENT_LOADER_API_LAYER_VERSION;
     layerRequest->layerApiVersion        = XR_API_VERSION_1_0;
     layerRequest->getInstanceProcAddr    = Hook_xrGetInstanceProcAddr;
     layerRequest->createApiLayerInstance = Hook_xrCreateApiLayerInstance;
+
+    logMsg("[Negotiate] success");
     return XR_SUCCESS;
 }
