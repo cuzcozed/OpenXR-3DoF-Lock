@@ -180,7 +180,9 @@ static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
     if (!layerInfo || !layerInfo->nextInfo || !layerInfo->nextInfo->nextCreateApiLayerInstance)
         return XR_ERROR_INITIALIZATION_FAILED;
     g_nextGetInstanceProcAddr = layerInfo->nextInfo->nextGetInstanceProcAddr;
-    const XrResult r = layerInfo->nextInfo->nextCreateApiLayerInstance(info, layerInfo, instance);
+        XrApiLayerCreateInfo nextLayerInfo = *layerInfo;
+        nextLayerInfo.nextInfo = layerInfo->nextInfo->next;
+        const XrResult r = layerInfo->nextInfo->nextCreateApiLayerInstance(info, &nextLayerInfo, instance);
     if (XR_FAILED(r)) return r;
     auto grab = [&](const char* n, auto& out) {
         PFN_xrVoidFunction p = nullptr;
