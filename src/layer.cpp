@@ -176,14 +176,36 @@ static XrResult XRAPI_CALL Hook_xrGetInstanceProcAddr(
 }
 
 static XrResult XRAPI_CALL Hook_xrCreateApiLayerInstance(
-    const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layerInfo, XrInstance* instance) {
-    if (!layerInfo || !layerInfo->nextInfo || !layerInfo->nextInfo->nextCreateApiLayerInstance)
+    const XrInstanceCreateInfo* info,
+    const XrApiLayerCreateInfo* layerInfo,
+    XrInstance* instance) {
+    if (!layerInfo || !layerInfo->nextInfo)
         return XR_ERROR_INITIALIZATION_FAILED;
+
     g_nextGetInstanceProcAddr = layerInfo->nextInfo->nextGetInstanceProcAddr;
+    if (!g_nextGetInstanceProcAddr)
+        return XR_ERROR_INITIALIZATION_FAILED;
+
+    XrResult r;
+    if (layerInfo->nextInfo->nextCreateApiLayerInstance != nullptr) {
         XrApiLayerCreateInfo nextLayerInfo = *layerInfo;
         nextLayerInfo.nextInfo = layerInfo->nextInfo->next;
-        const XrResult r = layerInfo->nextInfo->nextCreateApiLayerInstance(info, &nextLayerInfo, instance);
-    if (XR_FAILED(r)) return r;
+        r = layerInfo->nextInfo->nextCreateApiLayerInstance(
+                info, &nextLayerInfo, instance);
+    } else {
+        PFN_xrCreateInstance nextCreateInstance = nullptr;
+        r = g_nextGetInstanceProcAddr(
+                XR_NULL_HANDLE, "xrCreateInstance",
+                reinterpret_cast<PFN_xrVoidFunction*>(&nextCreateInstance));
+        if (XR_FAILED(r) || !nextCreateInstance)
+            return XR_ERROR_INITIALIZATION_FAILED;
+
+        r = nextCreateInstance(info, instance);
+    }
+
+    if (XR_FAILED(r))
+        return r;
+
     auto grab = [&](const char* n, auto& out) {
         PFN_xrVoidFunction p = nullptr;
         if (XR_SUCCEEDED(g_nextGetInstanceProcAddr(*instance, n, &p)))
